@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "Newsroom Floor Operations",
+  "description": "Multi-workspace News Blog Floor Operations Staff Performance Management System with offline-first IndexedDB sync, audit trails, and role-based workflows.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
