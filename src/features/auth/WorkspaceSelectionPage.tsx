@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Building2, LogOut } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Building2, KeyRound, LogOut } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 
 export function WorkspaceSelectionPage() {
@@ -49,15 +49,24 @@ export function WorkspaceSelectionPage() {
         </div>
 
         {memberships.length === 0 ? (
-          <div className="bg-white border border-neutral-200 rounded-md p-6">
-            <h2 className="text-base font-semibold text-neutral-900">
-              No active workspace membership found
-            </h2>
-            <p className="mt-2 text-sm text-neutral-600 leading-relaxed">
-              Your account is authenticated, but you are not linked to an active staff profile in
-              any workspace. Ask your Workspace Administrator to complete server-side onboarding for
-              your account.
-            </p>
+          <div className="bg-white border border-neutral-200 rounded-md p-6 space-y-4">
+            <div>
+              <h2 className="text-base font-semibold text-neutral-900">
+                No active workspace membership found
+              </h2>
+              <p className="mt-2 text-sm text-neutral-600 leading-relaxed">
+                Your account is authenticated, but you are not linked to an active staff profile in
+                any workspace. If your supervisor sent you a staff invitation link or token, accept
+                it below to bind your account.
+              </p>
+            </div>
+            <Link
+              to="/accept-invitation"
+              className="min-h-[44px] px-4 rounded-md bg-neutral-900 text-white text-sm font-medium hover:bg-neutral-800 inline-flex items-center gap-2"
+            >
+              <KeyRound className="h-4 w-4" />
+              Accept Workspace Invitation
+            </Link>
           </div>
         ) : (
           <div className="bg-white border border-neutral-200 rounded-md divide-y divide-neutral-200">
@@ -101,6 +110,16 @@ export function WorkspaceSelectionPage() {
                 </span>
               </button>
             ))}
+
+            <div className="px-5 py-3 bg-neutral-50 flex items-center justify-between gap-3">
+              <span className="text-xs text-neutral-600">Invited to another newsroom workspace?</span>
+              <Link
+                to="/accept-invitation"
+                className="text-xs font-medium text-neutral-900 underline underline-offset-2 hover:text-neutral-700"
+              >
+                Accept Invitation
+              </Link>
+            </div>
           </div>
         )}
       </div>

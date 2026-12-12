@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { AssignmentsPage } from '../features/assignments/AssignmentsPage';
+import { AcceptInvitationPage } from '../features/auth/AcceptInvitationPage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { PermissionRoute, ProtectedRoute } from '../features/auth/RouteGuards';
 import { UnauthorizedPage } from '../features/auth/UnauthorizedPage';
@@ -17,6 +18,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
       <Route
         path="/select-workspace"
         element={

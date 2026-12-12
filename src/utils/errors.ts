@@ -72,6 +72,37 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
     'Integrity error: an assignment in this reporting period is missing status history.',
   profile_not_found: 'User profile record was not found.',
   invalid_full_name: 'Display name must be between 1 and 120 characters.',
+  invitation_management_forbidden:
+    'You do not have permission to create or revoke invitations for this staff profile or role.',
+  invitation_not_found:
+    'This invitation link is invalid or could not be found. Request a fresh link from your supervisor.',
+  invitation_already_accepted:
+    'This invitation has already been accepted and cannot be reused.',
+  invitation_revoked:
+    'This invitation has been revoked by an administrator or supervisor.',
+  invitation_expired:
+    'This invitation has expired. Ask your Workspace Administrator or Supervisor to issue a new invitation.',
+  invitation_email_mismatch:
+    'Your signed-in email does not match the email address this invitation was issued for. Sign in with the invited corporate email.',
+  staff_profile_already_bound:
+    'This staff profile is already bound to a user account.',
+  staff_profile_not_found: 'The target staff profile could not be found in this workspace.',
+  email_already_member_of_workspace:
+    'This email address already belongs to an active member of this workspace.',
+  user_already_member_of_workspace:
+    'Your account already has an active staff profile in this workspace.',
+  revoke_reason_required: 'A revocation reason of at least 3 characters is required.',
+  invitation_not_pending: 'Only pending invitations can be revoked.',
+  invalid_invitation_email: 'Please enter a valid corporate email address.',
+  invalid_invitation_expiry: 'Invitation expiry time must be in the future.',
+  invalid_invitation_token_hash: 'Invitation token verification failed.',
+  missing_invitation_parameters: 'Required invitation details are missing.',
+  trusted_server_caller_required:
+    'Invitation actions must be executed through the configured Supabase Edge Functions.',
+  origin_not_allowed:
+    'This application origin is not permitted by the Edge Function ALLOWED_ORIGINS configuration.',
+  server_configuration_error:
+    'Invitation service is not configured on the server. Verify Supabase Edge Function secrets.',
 };
 
 export interface ParsedAppError {

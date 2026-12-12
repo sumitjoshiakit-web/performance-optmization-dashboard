@@ -1,9 +1,18 @@
 import type { FormEvent } from 'react';
 import { useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, Lock, ShieldAlert } from 'lucide-react';
 import { getSupabaseConfigStatus } from '../../lib/supabase';
 import { useAuthStore } from '../../stores/authStore';
+
+function resolveSafeRedirectTarget(rawFrom: unknown): string {
+  if (typeof rawFrom !== 'string') return '/dashboard';
+  const trimmed = rawFrom.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return '/dashboard';
+  }
+  return trimmed;
+}
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -22,9 +31,12 @@ export function LoginPage() {
 
   const configStatus = getSupabaseConfigStatus();
 
+  const redirectTarget = resolveSafeRedirectTarget(
+    (location.state as { from?: unknown } | null)?.from
+  );
+
   if (initialized && session) {
-    const from = (location.state as { from?: string } | null)?.from || '/dashboard';
-    return <Navigate to={from} replace />;
+    return <Navigate to={redirectTarget} replace />;
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -40,8 +52,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       await signIn(email.trim(), password);
-      const from = (location.state as { from?: string } | null)?.from || '/dashboard';
-      navigate(from, { replace: true });
+      navigate(redirectTarget, { replace: true });
     } catch {
       // Error message already captured in authStore
     } finally {
@@ -148,9 +159,20 @@ export function LoginPage() {
             </button>
           </form>
 
-          <div className="mt-5 pt-4 border-t border-neutral-200 text-xs text-neutral-600 leading-relaxed">
-            Access is provisioned exclusively by your Workspace Administrator through Supabase
-            server-side onboarding. Contact operations IT if you need workspace membership.
+          <div className="mt-5 pt-4 border-t border-neutral-200 text-xs text-neutral-600 leading-relaxed space-y-2">
+            <p>
+              Access is provisioned exclusively by your Workspace Administrator or authorized
+              Supervisor through secure invitation onboarding.
+            </p>
+            <p>
+              Have an invitation token?{' '}
+              <Link
+                to="/accept-invitation"
+                className="font-medium text-neutral-900 underline underline-offset-2 hover:text-neutral-700"
+              >
+                Accept a workspace invitation
+              </Link>
+            </p>
           </div>
         </div>
       </div>

@@ -9,7 +9,9 @@ import {
 import {
   parseOptionalDuration,
   validateAssignmentInput,
+  validateInvitationEmail,
   validatePerformanceLogInput,
+  validateStaffProfileInput,
 } from '../validation';
 
 describe('Performance log and assignment form validation', () => {
@@ -96,9 +98,33 @@ describe('Performance log and assignment form validation', () => {
     expect(res.errors.due_date).toBeTruthy();
     expect(res.errors.change_reason).toBeTruthy();
   });
+
+  it('requires non-empty employee_code (1..64 chars) matching DB NOT NULL constraint and validates invitation emails', () => {
+    const missingCode = validateStaffProfileInput({
+      display_name: 'Nadia Patel',
+      employee_code: '   ',
+      department_id: 'dept-1',
+      role_definition_id: 'role-staff',
+      employment_status: 'active',
+    });
+    expect(missingCode.valid).toBe(false);
+    expect(missingCode.errors.employee_code).toContain('Employee code is required');
+
+    const validProfile = validateStaffProfileInput({
+      display_name: 'Nadia Patel',
+      employee_code: 'ED-204',
+      department_id: 'dept-1',
+      role_definition_id: 'role-staff',
+      employment_status: 'active',
+    });
+    expect(validProfile.valid).toBe(true);
+
+    expect(validateInvitationEmail('invalid-email')).toBeTruthy();
+    expect(validateInvitationEmail('reporter@newsroom.example')).toBeNull();
+  });
 });
 
-describe('Role dominance and Phase 1 error mapping', () => {
+describe('Role dominance and Phase 1/3 error mapping', () => {
   const supervisorPerms = {
     ...EMPTY_PERMISSIONS,
     can_view_workspace_logs: true,
@@ -160,7 +186,7 @@ describe('Role dominance and Phase 1 error mapping', () => {
     );
   });
 
-  it('maps Phase 1 PostgreSQL RPC error codes to clear human messages', () => {
+  it('maps Phase 1 and Migration 0005 PostgreSQL error codes to clear human messages', () => {
     expect(parseAppError({ message: 'self_edit_window_expired' }).message).toContain(
       'same calendar day'
     );
@@ -170,5 +196,13 @@ describe('Role dominance and Phase 1 error mapping', () => {
     expect(
       parseAppError({ message: 'role_privilege_escalation_forbidden' }).code
     ).toBe('role_privilege_escalation_forbidden');
+    expect(parseAppError({ message: 'invitation_email_mismatch' }).message).toContain(
+      'does not match'
+    );
+    expect(parseAppError({ message: 'invitation_already_accepted' }).message).toContain(
+      'already been accepted'
+    );
+    expect(parseAppError({ message: 'invitation_expired' }).message).toContain('expired');
+    expect(parseAppError({ message: 'invitation_revoked' }).message).toContain('revoked');
   });
 });

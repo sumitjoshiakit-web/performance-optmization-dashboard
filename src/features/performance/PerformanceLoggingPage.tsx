@@ -105,21 +105,21 @@ export function PerformanceLoggingPage() {
       setAssignments(assigns);
       setLogs(recentLogs);
 
-      if (!qualityOptionId && dims.qualityOptions.length > 0) {
+      if (dims.qualityOptions.length > 0) {
         const activeQuality =
           dims.qualityOptions.find((q) => q.is_active) ?? dims.qualityOptions[0];
-        setQualityOptionId(activeQuality.id);
+        setQualityOptionId((prev) => prev || activeQuality.id);
       }
-      if (!categoryId && dims.categories.length > 0 && !initialAssignmentParam) {
+      if (dims.categories.length > 0 && !initialAssignmentParam) {
         const activeCategory = dims.categories.find((c) => c.is_active) ?? dims.categories[0];
-        setCategoryId(activeCategory.id);
+        setCategoryId((prev) => prev || activeCategory.id);
       }
     } catch (err) {
       setError(parseAppError(err).message);
     } finally {
       setLoading(false);
     }
-  }, [userId, workspaceId, ownStaffId, canManageWorkspaceLogs, qualityOptionId, categoryId, initialAssignmentParam]);
+  }, [userId, workspaceId, ownStaffId, canManageWorkspaceLogs, initialAssignmentParam]);
 
   useEffect(() => {
     void loadData();

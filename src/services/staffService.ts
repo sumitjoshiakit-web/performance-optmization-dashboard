@@ -36,7 +36,7 @@ export async function createUnlinkedStaffProfile(
   payload: {
     department_id: string;
     role_definition_id: string;
-    employee_code: string | null;
+    employee_code: string;
     display_name: string;
     employment_status: EmploymentStatus;
   }
@@ -51,7 +51,7 @@ export async function createUnlinkedStaffProfile(
     p_payload: {
       department_id: payload.department_id,
       role_definition_id: payload.role_definition_id,
-      employee_code: payload.employee_code?.trim() || null,
+      employee_code: payload.employee_code.trim(),
       display_name: payload.display_name.trim(),
       employment_status: payload.employment_status,
     },
@@ -65,12 +65,19 @@ export async function updateStaffProfile(
   payload: {
     department_id?: string;
     role_definition_id?: string;
-    employee_code?: string | null;
+    employee_code?: string;
     display_name?: string;
     employment_status?: EmploymentStatus;
     edit_reason?: string;
   }
 ): Promise<OutboxMutationResponse> {
+  const sanitized: Record<string, unknown> = { ...payload };
+  if (typeof payload.employee_code === 'string') {
+    sanitized.employee_code = payload.employee_code.trim();
+  }
+  if (typeof payload.display_name === 'string') {
+    sanitized.display_name = payload.display_name.trim();
+  }
   return callApplyOutboxMutation({
     p_workspace_id: workspaceId,
     p_idempotency_key: generateUuid(),
@@ -78,7 +85,7 @@ export async function updateStaffProfile(
     p_entity_type: 'staff_profiles',
     p_entity_id: staffId,
     p_base_version: baseVersion,
-    p_payload: payload,
+    p_payload: sanitized,
   });
 }
 

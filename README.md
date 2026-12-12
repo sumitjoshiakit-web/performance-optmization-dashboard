@@ -1,145 +1,283 @@
 # News Blog Floor Operations — Staff Performance Management System
 
-A multi-workspace corporate web application for newsroom floor staff and floor supervisors to assign daily editorial/production targets, log completed output (including offline-first IndexedDB queuing), review quarantined expired offline submissions, and generate historically accurate accountability reports.
+A multi-workspace corporate web application for newsroom floor operations that enables Workspace Administrators, Floor Supervisors, and Floor Staff to manage departments, securely onboard staff via single-use email-bound invitations, assign measurable daily production targets with immutable revision histories, log daily output online or offline (IndexedDB FIFO outbox), review quarantined offline submissions, and generate historically accurate accountability reports.
 
 ---
 
-## 1. Architecture Overview
+## 1. Project Overview
 
-### Frontend Stack
-- **React 19 + TypeScript + Vite 8**
-- **Tailwind CSS v4** (monochromatic light-theme-by-default corporate UI, WCAG 2.1 AA contrast & keyboard focus, ≥44px mobile touch targets)
-- **React Router v7** (`ProtectedRoute` and DB-permission-gated `PermissionRoute`)
-- **Zustand** (authentication/workspace context, offline sync queue status, toast notifications)
-- **Native IndexedDB** (`src/features/offline/indexedDb.ts`) for user+workspace-scoped offline storage and outbox queuing
-- **Vitest + React Testing Library + fake-indexeddb** for automated verification
+Newsrooms and digital publishing floors operate across tight daily deadlines, multiple editorial desks, and intermittent field/floor connectivity. Standard spreadsheets fail on accountability when targets are revised mid-day, staff edit past records without an audit trail, or offline submissions overwrite concurrent supervisor updates.
 
-### Supabase PostgreSQL Backend Integration (Phase 1 — Preserved Intact)
-All Phase 1 SQL migrations, FORCE RLS policies, anti-escalation triggers, `SECURITY INVOKER` RPCs, and 167 pgTAP assertions under `/supabase/` remain untouched and authoritative:
-- **Zero direct table writes from the browser**: All `public.*` views are read-only (`security_invoker = true`, `SELECT`-only for `authenticated`, zero `anon` privileges).
-- **Atomic Operational Mutation Gateway**: Every write flows through `public.apply_outbox_mutation(...)` with client-generated UUID idempotency keys, SHA-256 request fingerprinting, optimistic `version` concurrency, and server-side audit logging (`app_core.audit_events`).
-- **Role Capabilities from Database**: UI navigation and role dropdowns mirror `public.role_definitions.permissions`, while database FORCE RLS policies and triggers (`enforce_staff_role_assignment_security`, `enforce_assignment_update_permissions`) enforce security authoritatively.
-- **Unlinked Staff Creation**: Authenticated supervisors/admins create staff profiles strictly with `profile_id = NULL`. Account identity binding is enforced server-side only (see Known Limitations below).
-- **Scheduled + Logged Accountability Reporting**: Reports invoke `public.get_performance_report(...)`, separating `period_effective_target` (from immutable `work_assignment_target_history`), `current_assignment_target`, and `latest_log_target_snapshot`, returning `NULL` (rendered as `N/A`) whenever target total is `0`.
+This system solves those problems with a database-enforced security and integrity architecture:
+- **Multi-Workspace Tenant Isolation**: Every record is scoped to a workspace with PostgreSQL `FORCE ROW LEVEL SECURITY`.
+- **Immutable Accountability**: Work assignment target revisions, status changes, and all operational mutations are recorded in append-only PostgreSQL history and audit tables.
+- **Secure Invitation-Only Onboarding**: Public self-registration is disabled. Supervisors and admins issue single-use, expiring, email-bound invitations via Supabase Edge Functions that verify the invitee's JWT and bind `staff_profiles.profile_id` atomically (`NULL -> auth.uid()`), preserving immutable identity binding.
+- **Offline-First Resilience**: Floor staff can log and edit daily work offline in native IndexedDB with per-aggregate FIFO ordering, UUID idempotency keys, optimistic concurrency conflict resolution, and 24-hour grace-window quarantine protection.
+
+---
+
+## 2. Technology Stack
+
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| **Frontend UI** | React 19, TypeScript, Vite 8 | Type-safe SPA with fast builds |
+| **Styling** | Tailwind CSS v4 | Monochromatic corporate light UI, WCAG 2.1 AA contrast & focus, ≥44px touch targets |
+| **Routing & State** | React Router v7, Zustand | Permission-gated routes, workspace context, offline queue & toast stores |
+| **Offline Storage** | Native IndexedDB | User + workspace-scoped offline outbox queue and dimension read cache |
+| **Backend & Database** | Supabase PostgreSQL 15, Supabase Auth | `app_core` private schema, `FORCE RLS`, triggers, `SECURITY INVOKER` RPCs |
+| **Serverless Functions** | Supabase Edge Functions (Deno / TypeScript) | Server-side JWT verification, `service_role` staff invitation issuance, revocation & acceptance |
+| **Automated Testing** | Vitest, React Testing Library, `fake-indexeddb`, pgTAP | Frontend unit/integration tests + PostgreSQL database security test suites |
+
+---
+
+## 3. Architecture Explanation
+
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│ Browser SPA (React 19 + TypeScript + Zustand + Native IndexedDB)           │
+│ - Holds ONLY VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY                    │
+│ - NEVER stores or sees SUPABASE_SERVICE_ROLE_KEY                           │
+│ - Reads via public.* read-only security_invoker views                      │
+│ - Operational writes via public.apply_outbox_mutation(...) RPC             │
+│ - Invitation lifecycle via authenticated Supabase Edge Functions           │
+└──────────────┬───────────────────────────────────────────┬─────────────────┘
+               │ User JWT (anon key + Bearer)              │ User JWT (Bearer)
+               ▼                                           ▼
+┌─────────────────────────────────────────┐ ┌────────────────────────────────┐
+│ Supabase PostgREST (`public` schema)    │ │ Supabase Edge Functions (Deno) │
+│ - Read-only views (SELECT only)         │ │ - staff-invitations            │
+│ - SECURITY INVOKER RPCs:                │ │ - accept-staff-invitation      │
+│   * apply_outbox_mutation               │ │                                │
+│   * resolve_outbox_conflict             │ │ 1. Strict Origin allowlist     │
+│   * resolve_quarantined_submission      │ │ 2. auth.getUser(jwt) check     │
+│   * get_performance_report              │ │ 3. 256-bit token + SHA-256     │
+│   * update_own_profile                  │ │ 4. Calls service_role RPCs     │
+└──────────────┬──────────────────────────┘ └──────────────┬─────────────────┘
+               │                                           │ service_role
+               ▼                                           ▼
+┌────────────────────────────────────────────────────────────────────────────┐
+│ PostgreSQL 15 (`app_core` private schema — NOT exposed over PostgREST)     │
+│ - 15 tables with ENABLE + FORCE ROW LEVEL SECURITY                         │
+│ - Anti-escalation triggers, immutable identity binding & immutable history │
+│ - Idempotency key SHA-256 fingerprinting & optimistic version concurrency  │
+└────────────────────────────────────────────────────────────────────────────┘
+```
 
 ### Folder Structure
 ```text
 src/
-├── app/                # React Router configuration
-├── components/         # AppShell, Modal, ConfirmDialog, DataStates, ToastContainer
+├── app/                # React Router routes (/login, /accept-invitation, /select-workspace, /dashboard, ...)
+├── components/         # AppShell (responsive sidebar + mobile drawer), Modal, ConfirmDialog, DataStates, ToastContainer
 ├── features/
-│   ├── auth/           # LoginPage, WorkspaceSelectionPage, RouteGuards, UnauthorizedPage
-│   ├── staff/          # StaffDashboardPage, StaffManagementPage
-│   ├── supervisor/     # SupervisorDashboardPage, WorkspaceSettingsPage
-│   ├── assignments/    # AssignmentsPage (+ Target & Status Revision History)
-│   ├── performance/    # PerformanceLoggingPage
-│   ├── reports/        # ReportsPage (Daily/Range, Staff/Dept/Assignment, Safe CSV)
-│   └── offline/        # IndexedDB store, FIFO Sync Engine, OfflineQueuePage
+│   ├── auth/           # LoginPage, AcceptInvitationPage, WorkspaceSelectionPage, RouteGuards, UnauthorizedPage
+│   ├── staff/          # StaffDashboardPage, StaffManagementPage (Directory + Invite/Revoke Ledger)
+│   ├── supervisor/     # SupervisorDashboardPage (KPIs, Quarantine Queue, Audit Log), WorkspaceSettingsPage
+│   ├── assignments/    # AssignmentsPage (+ Immutable Target & Status Revision History)
+│   ├── performance/    # PerformanceLoggingPage (Same-Day Self-Edit + Supervisor Historical Audits)
+│   ├── reports/        # ReportsPage (Daily/Range, Assignment/Staff/Dept/Blockers, Formula-Safe CSV)
+│   └── offline/        # Native IndexedDB store, FIFO Sync Engine, OfflineQueuePage (Conflict Resolution)
 ├── hooks/              # useActiveMembership, useOnlineSync
-├── lib/                # Safe browser Supabase client & env status check
-├── services/           # Typed view queries & SECURITY INVOKER RPC wrappers
+├── lib/                # Browser-safe Supabase client & environment diagnostics
+├── services/           # Typed view queries, RPC gateway & Edge Function invitation client
 ├── stores/             # authStore, offlineStore, toastStore
-├── test/               # Vitest setup
-├── types/              # Exact Phase 1 DB contracts, offline queue & domain types
-└── utils/              # CSV formula neutralization, workspace dates, permissions, validation, error mapping
-supabase/               # Preserved Phase 1 migrations, bootstrap templates, docs & pgTAP tests
+├── types/              # Exact PostgreSQL contracts, invitation types, offline & domain models
+└── utils/              # Safe CSV builder, workspace timezone dates, role dominance, validation, error mapping
+supabase/
+├── config.toml         # Local Supabase CLI config (public-only PostgREST, signup disabled, verify_jwt = true)
+├── migrations/
+│   ├── 0001_schemas_and_core_tables.sql
+│   ├── 0002_triggers_audit_and_target_history.sql
+│   ├── 0003_rls_helpers_policies_and_views.sql
+│   ├── 0004_security_invoker_rpcs.sql
+│   └── 0005_staff_invitations.sql
+├── functions/
+│   ├── _shared/        # Strict CORS allowlist & server-side JWT/SHA-256 utilities
+│   ├── staff-invitations/        # Authorized invitation issuance & audited revocation
+│   └── accept-staff-invitation/  # Email-verified preview & atomic single-use account binding
+├── templates/          # First workspace bootstrap SQL template
+├── docs/               # Bootstrap guide & Migration 0005 design documentation
+└── tests/              # pgTAP SQL test suites (01–04, 181 total assertions)
 ```
 
 ---
 
-## 2. Local Setup Instructions
+## 4. Database Schema Overview
+
+All 15 base tables reside in the private `app_core` schema (with `FORCE ROW LEVEL SECURITY` enabled) and are accessed exclusively through read-only `public.*` `security_invoker = true` views and audited RPCs:
+
+| # | Table (`app_core.*`) | Purpose & Key Integrity Rules |
+| --- | --- | --- |
+| 1 | `workspaces` | Tenant root (`name`, `slug`, IANA `timezone`, optimistic `version`, soft delete) |
+| 2 | `profiles` | 1:1 mirror of `auth.users` (`email`, `full_name`, `default_workspace_id`) |
+| 3 | `role_definitions` | Workspace-scoped roles with fine-grained JSONB permissions (`is_system_default` protected) |
+| 4 | `departments` | Editorial/production desks (`name`, `code`, active status) |
+| 5 | `operation_categories` | Measurable work types (`name`, `unit_label`, e.g., Articles Published / articles) |
+| 6 | `quality_options` | Configurable quality flags (`code`, `label`, `is_exception_flag`, `sort_order`) |
+| 7 | `staff_profiles` | Workspace roster (`employee_code` NOT NULL, `department_id` NOT NULL, `profile_id` immutable once bound) |
+| 8 | `staff_invitations` | Single-use, expiring, email-bound invitations (`token_hash` SHA-256 only, excluded from `public.staff_invitations` view) |
+| 9 | `work_assignments` | Individual staff deliverables (`target_quantity`, `scheduled_date`, `due_date`, `assignment_status`) |
+| 10 | `work_assignment_target_history` | Append-only immutable history of every target revision (`revision_no`, `effective_from`, `change_reason`) |
+| 11 | `work_assignment_status_history` | Append-only immutable history of every status transition |
+| 12 | `daily_performance_logs` | Daily completed output linked to assignments or ad-hoc (`assigned_target_quantity` snapshotted server-side, optional `work_duration_minutes`) |
+| 13 | `quarantined_log_submissions` | Expired offline logs (>24h workspace grace window) awaiting supervisor approval/rejection |
+| 14 | `audit_events` | Append-only immutable audit log capturing `before_state`, `after_state`, `actor_user_id`, and `reason` |
+| 15 | `mutation_idempotency_keys` | Deduplication store with SHA-256 request payload fingerprinting |
+
+---
+
+## 5. Complete Feature List
+
+- **Authentication & Multi-Workspace Switching**: Email/password login (public signup disabled), workspace selector for multi-workspace accounts, default workspace persistence, and safe internal redirect handling.
+- **Secure Staff Invitation & Onboarding**:
+  - Create unlinked staff profiles (`profile_id = NULL`) with mandatory employee code, department, and role within permission dominance rules.
+  - Issue single-use, email-bound, expiring invitations (24h / 48h / 72h / 7d) via Edge Function; returns one-time copyable acceptance URL and triggers Supabase Auth invite email for brand-new accounts.
+  - Revoke pending invitations with mandatory audit reason (`>= 3` characters).
+  - Dedicated `/accept-invitation` onboarding page that requires sign-in, previews verified workspace/role details only on email match, and requires explicit acceptance to bind the account permanently.
+- **Work Assignments & Immutable History**: Create/edit/archive assignments, inspect immutable target and status revision histories, and require audit reasons on target/status revisions.
+- **Daily Performance Logging**: Record output against assigned work or ad-hoc tasks, preserve blank optional duration as `NULL` (never coerced to `0`), enforce same-calendar-day self-editing in workspace timezone, and require supervisor audit reasons for historical edits or archives.
+- **Offline-First Sync & Conflict Resolution**: Native IndexedDB storage isolated by `(userId, workspaceId)`, strict JWT identity verification before syncing, logout unsynced-data warning, per-aggregate FIFO execution, exponential backoff with jitter, side-by-side version conflict resolution (`Accept Server` vs `Keep Local`), and server-side quarantine preservation for expired offline submissions.
+- **Supervisor Dashboard & Quarantine Queue**: Live database KPIs, pending quarantined submission approve/reject workflow, department staff coverage, active assignment progress, and workspace audit log table.
+- **Scheduled + Logged Accountability Reports**: Daily/Last-7/Last-30/Custom date-range reports with Assignment-Wise, Staff-Wise, Department-Wise, and Blocker Notes tabs, neutral `N/A` completion when target is `0`, and formula-injection-sanitized CSV exports.
+- **Workspace Administration**: Configure workspace name and IANA timezone, create departments, operation categories, quality options, and custom role definitions.
+
+---
+
+## 6. Installation & Deployment Instructions
 
 ### Prerequisites
 - Node.js 20+ and npm
-- Supabase CLI (for local PostgreSQL + Auth + pgTAP) or a hosted Supabase project
+- Docker Desktop (required if running local Supabase CLI)
+- Supabase CLI (`npm install -g supabase` or `npx supabase`)
 
-### Step 1: Install Dependencies
+### Step 1: Install Frontend Dependencies
 ```bash
 npm install
 ```
 
-### Step 2: Configure Environment Variables
-Copy `.env.example` to `.env.local` and supply your **public** Supabase project credentials:
+### Step 2: Start Supabase & Apply Migrations (`0001`–`0005`)
+For local development:
+```bash
+supabase start
+supabase db reset
+```
+For a hosted Supabase project:
+```bash
+supabase link --project-ref <your-project-ref>
+supabase db push
+```
+
+### Step 3: Bootstrap the First Workspace Administrator
+1. Create the initial admin user in Supabase Auth (Studio Dashboard → Authentication → Users, or Admin API).
+2. Execute [`supabase/templates/bootstrap_first_workspace.sql`](supabase/templates/bootstrap_first_workspace.sql) following [`supabase/docs/FIRST_WORKSPACE_BOOTSTRAP.md`](supabase/docs/FIRST_WORKSPACE_BOOTSTRAP.md) to create the first workspace, seed default roles/quality options, and bind the initial Workspace Administrator profile.
+
+### Step 4: Configure Edge Function Secrets & Deploy Functions
+For local development:
+```bash
+supabase functions serve --env-file supabase/.env.local
+```
+For a hosted Supabase project:
+```bash
+supabase secrets set APP_SITE_URL="https://your-production-domain.example"
+supabase secrets set ALLOWED_ORIGINS="https://your-production-domain.example,http://localhost:3000"
+supabase functions deploy staff-invitations
+supabase functions deploy accept-staff-invitation
+```
+*(Note: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically by the Supabase Edge Runtime.)*
+
+### Step 5: Configure Frontend Environment & Run Locally
 ```bash
 cp .env.example .env.local
-```
-
-Required variables in `.env.local`:
-- `VITE_SUPABASE_URL` — Your Supabase project URL (e.g., `http://127.0.0.1:54321` for local CLI or `https://<project-ref>.supabase.co`)
-- `VITE_SUPABASE_ANON_KEY` — Your project's public `anon` key
-
-> **Security Rule**: Never place `SUPABASE_SERVICE_ROLE_KEY`, database passwords, or private JWT secrets in `.env.local` or any frontend file.
-
-### Step 3: Initialize Supabase Database & Bootstrap First Workspace
-1. Start local Supabase or link your project and apply Phase 1 migrations (`0001` through `0004`):
-   ```bash
-   supabase start
-   supabase db reset
-   ```
-2. Follow [`supabase/docs/FIRST_WORKSPACE_BOOTSTRAP.md`](supabase/docs/FIRST_WORKSPACE_BOOTSTRAP.md) and [`supabase/templates/bootstrap_first_workspace.sql`](supabase/templates/bootstrap_first_workspace.sql) to create your first `auth.users` admin account, bootstrap the initial workspace, seed default roles/quality options, and bind the initial Workspace Administrator profile.
-3. Optional: Run the Phase 1 pgTAP database security suite against your local Supabase Postgres instance:
-   ```bash
-   supabase test db
-   ```
-
-### Step 4: Run the Web Application
-```bash
+# Edit .env.local with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
 npm run dev
 ```
-Open `http://localhost:3000` in your browser.
+Open `http://localhost:3000`.
 
 ---
 
-## 3. Commands Reference
+## 7. Environment Configuration
+
+### Frontend Browser Environment (`.env.local` — Public Only)
+| Variable | Required | Description |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | Yes | Public Supabase API URL (`http://127.0.0.1:54321` locally or `https://<ref>.supabase.co`) |
+| `VITE_SUPABASE_ANON_KEY` | Yes | Public Supabase `anon` key (protected by FORCE RLS) |
+
+> **Security Guarantee**: `SUPABASE_SERVICE_ROLE_KEY` must **NEVER** be added to `.env.local` or prefixed with `VITE_`. It exists solely in the server-side Supabase Edge Runtime environment.
+
+### Server-Side Edge Function Environment (`supabase secrets set`)
+| Secret | Required | Description |
+| --- | --- | --- |
+| `SUPABASE_URL` | Auto-injected | Supabase project URL inside Edge Runtime |
+| `SUPABASE_SERVICE_ROLE_KEY` | Auto-injected | Privileged key used strictly inside Edge Functions after JWT verification |
+| `APP_SITE_URL` | Recommended | Canonical frontend URL used to build `/accept-invitation?token=...` links |
+| `ALLOWED_ORIGINS` | Recommended | Comma-separated origin allowlist for strict CORS validation (defaults to `http://localhost:3000,http://127.0.0.1:3000`) |
+
+---
+
+## 8. User Roles & End-to-End Workflows
+
+### A. Workspace Administrator (`can_configure_workspace` + all operational permissions)
+1. Sign in on `/login` and open `/settings` to update workspace name/IANA timezone, add departments (e.g., `Editorial`, `Copy Desk`), operation categories (e.g., `Articles Published / articles`), quality options, and optional custom roles.
+2. Open `/staff` → **Add Unlinked Staff Profile** (name, required employee code, department, role).
+3. Click **Invite** on the unlinked staff row, enter the invitee's corporate email and expiry window, and copy/deliver the one-time acceptance URL (or revoke pending invitations with an audit reason).
+4. Open `/assignments` to create individual staff assignments with measurable targets and review target/status revision histories.
+
+### B. Invited Staff Member (Floor Staff)
+1. Open the single-use invitation link (`/accept-invitation?token=...`).
+2. Sign in with the invited corporate email on `/login` (return URL with token is preserved).
+3. Review the verified workspace, department, employee code, and role preview, then click **Accept Invitation & Bind Account** to permanently bind the account.
+4. On `/dashboard`, view assigned work, progress bars, and update assignment status (`In Progress` / `Completed`).
+5. On `/log`, record completed output (online or offline), edit eligible same-calendar-day entries, and inspect personal accountability on `/reports`.
+
+### C. Floor Supervisor (`can_manage_staff`, `can_manage_assignments`, `can_manage_workspace_logs`, `can_resolve_quarantine`)
+1. View live daily summary, department coverage, active assignment progress, and workspace audit trail on `/supervisor`.
+2. Manage floor staff and issue/revoke invitations strictly within role permission dominance (cannot invite, edit, or escalate to higher-privileged roles like Workspace Administrator, and cannot self-escalate).
+3. Review and edit/archive historical logs on `/log` with mandatory audit reasons (`>= 3` characters).
+4. Approve or reject quarantined expired offline submissions on `/supervisor` with mandatory resolution reasons.
+
+---
+
+## 9. Commands & Verification
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start Vite development server on port 3000 |
+| `npm run dev` | Start Vite development server on port `3000` |
 | `npm run build` | Build production bundle into `dist/` |
 | `npm run lint` | Run strict TypeScript typechecking (`tsc --noEmit`) |
 | `npm test` | Run Vitest + React Testing Library automated suite |
-| `npm run test:watch` | Run Vitest in interactive watch mode |
+| `supabase test db` | Execute all 4 pgTAP PostgreSQL security test suites (`01`–`04`, 181 assertions) against local Supabase |
 
 ---
 
-## 4. User Guides
+## 10. Screenshots Checklist (For Project Report & Viva)
 
-### Floor Staff Guide
-1. **Sign In**: Enter your corporate email and password on `/login`. If assigned to multiple newsroom workspaces, pick your active workspace on `/select-workspace`.
-2. **Review Assigned Work (`/dashboard`)**: View active work assignments, live current target, cumulative completed output, remaining quantity, and progress bar. Transition your own assignments from `Assigned` to `In Progress` or `Completed`.
-3. **Log Daily Output (`/log`)**:
-   - Select an active assignment (category auto-fills to match the assignment) or choose **Ad-hoc / Unassigned work**.
-   - Enter completed quantity, optional work duration in minutes (leave blank if not tracked—never coerced to `0`), configurable quality status, and optional blocker/exception notes.
-   - If you lose internet connectivity, submitting queues the log safely in IndexedDB under your account and active workspace.
-   - Same-calendar-day self-edits (in the workspace timezone) are permitted directly via the **Edit** button. Prior-day entries are locked and require a supervisor.
-4. **Offline Sync Queue (`/offline-queue`)**: Monitor queued entries, trigger manual retries, and resolve optimistic concurrency version conflicts (`Accept Server` or `Keep Local`).
-
-### Supervisor & Workspace Administrator Guide
-1. **Supervisor Overview (`/supervisor`)**: Review live daily accountability totals, department staff coverage, active assignment progress, and recent `audit_events`.
-2. **Resolve Quarantined Submissions (`/supervisor`)**: Offline logs received past the 24-hour workspace grace window are preserved in `quarantined_log_submissions`. Approve (materializes exactly one log with the historical canonical target) or Reject (retains permanently in audit history) with a mandatory ≥3-character reason.
-3. **Manage Assignments (`/assignments`)**: Create individual assignments with targets and dates, revise targets/statuses with mandatory `change_reason`, and inspect immutable target and status revision histories.
-4. **Manage Staff Directory (`/staff`)**: Filter staff by department/status, create unlinked staff profiles (`profile_id = NULL`), assign roles within your permission dominance boundary, and archive departed staff with an audit reason.
-5. **Accountability Reports (`/reports`)**: Run Daily or Date-Range reports filtered by staff, department, or category. Switch between Assignment-Wise, Staff-Wise, Department-Wise, and Blocker Notes tabs. Export formula-injection-sanitized CSV files (`can_export_reports`).
-6. **Workspace Configuration (`/settings`, Admin Only)**: Update workspace name/timezone and add departments, operation categories, and configurable quality indicators (`can_configure_workspace`).
+Capture the following 12 screens during demonstration for your college project report:
+1. **Login Page (`/login`)** — Corporate monochromatic sign-in with invitation link option.
+2. **Workspace Configuration (`/settings`)** — Timezone, Departments, Operation Categories, Quality Options, and Role Definitions.
+3. **Staff Directory & Add Unlinked Profile (`/staff`)** — Unlinked profile creation modal with mandatory Employee Code.
+4. **Staff Invitation Modal & One-Time Link (`/staff`)** — Issued invitation confirmation with copyable single-use URL and Workspace Staff Invitations ledger.
+5. **Invitation Acceptance Preview (`/accept-invitation?token=...`)** — Verified workspace, department, employee code, and explicit acceptance button.
+6. **Workspace Selection (`/select-workspace`)** — Multi-workspace switcher with default workspace toggle.
+7. **Staff Dashboard (`/dashboard`)** — Assigned work, progress bars, and quick status updates.
+8. **Work Assignments & Immutable Revision History (`/assignments`)** — Target and status revision history modal.
+9. **Daily Performance Logging (`/log`)** — Online/offline logging form, same-day self-edit, and supervisor historical audit reason modal.
+10. **Offline Sync Queue & Version Conflict Modal (`/offline-queue`)** — Side-by-side Local vs Server snapshot conflict resolution.
+11. **Supervisor Operations Overview (`/supervisor`)** — Live KPI strip, Pending Quarantined Submissions review queue, and Recent Audit Activity.
+12. **Performance Accountability Reports (`/reports`)** — Period summary, quality breakdown, Assignment/Staff/Department tabs, and Safe CSV export.
 
 ---
 
-## 5. Offline Sync Protocol
+## 11. Known Limitations
 
-- **Storage Isolation**: IndexedDB (`newsroom_floor_ops_offline_v1`) stores every outbox item and read-cache entry keyed by `(userId, workspaceId)`.
-- **Strict Identity Verification**: Before dispatching any queued mutation, the sync engine verifies the active Supabase Auth JWT user ID equals `item.userId`. User A's offline queue will never sync under User B's session.
-- **Logout Protection**: Signing out while unsynced items remain triggers a confirmation dialog warning the user that local items remain stored under their account until they sign back in.
-- **Per-Aggregate FIFO**: Items sharing the same `entityType:entityId` execute strictly in chronological order. If an earlier mutation fails or conflicts, subsequent mutations for that same record wait without blocking unrelated records.
-- **Exponential Backoff with Jitter**: Transient network or 5xx errors automatically retry with bounded exponential backoff (`2s` up to `60s` + random jitter).
-- **Non-Destructive Outcomes**:
-  - `committed` / `deduplicated`: Cleared from local outbox.
-  - `quarantined`: Preserved locally with server `quarantine_id` notice until acknowledged.
-  - `conflict`: Preserved with `server_snapshot` for side-by-side resolution via `public.resolve_outbox_conflict`.
-  - Terminal validation/permission failure: Preserved as `failed` with exact server reason—never silently discarded.
+- **PostgreSQL / pgTAP Verification Requires Local Supabase Runtime**: The 4 pgTAP SQL test files (`supabase/tests/01`–`04`, 181 assertions) must be executed with `supabase test db` against a live local Supabase PostgreSQL instance; Vitest verifies frontend logic, offline IndexedDB behavior, and mocked Edge Function/RPC workflows.
+- **Email SMTP Configuration**: In local Supabase, `inviteUserByEmail` delivers to the built-in Mailpit/Inbucket inbox; in production, configuring a custom SMTP provider in Supabase Auth is recommended for reliable email delivery. The one-time copyable acceptance URL also serves as a direct fallback for existing accounts or manual delivery.
+- **Initial Workspace Bootstrap**: Because public self-registration and client-side `profile_id` binding are intentionally blocked by security rules, the very first Workspace Administrator must be bootstrapped once via `supabase/templates/bootstrap_first_workspace.sql`.
 
 ---
 
-## 6. Known Limitations & Pending Server-Side Components
+## 12. Future Scope
 
-- **Server-Side Staff Account Onboarding / Invitation Binding**: In accordance with Phase 1 security remediation (`staff_profile_identity_binding_forbidden`), authenticated browser clients cannot assign `profile_id` when creating or editing `staff_profiles`. Creating a staff member in `/staff` creates an unlinked profile (`Pending Server-Side Onboarding`). Binding an `auth.users` account to an unlinked staff profile requires a trusted server-side Supabase Edge Function or CLI onboarding workflow using `service_role`.
-- **PostgreSQL Runtime Testing**: pgTAP tests under `/supabase/tests/` require a live local Supabase PostgreSQL instance (`supabase test db`) and are not executed by Vitest.
+- **Automated Scheduled Reports & Digest Notifications**: Weekly department performance digests sent via scheduled Edge Functions.
+- **Multi-Shift & Editorial Beat Scheduling**: Shift templates and automated assignment generation for recurring morning/evening news desks.
+- **CMS / Analytics Integration**: Optional read-only connectors to pull published article counts directly from WordPress, Ghost, or headless newsroom CMS webhooks as verification references.
+- **PWA Background Sync & Push Alerts**: Service worker background sync for mobile newsroom staff and push notifications for quarantined submission reviews.

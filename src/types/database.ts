@@ -1,6 +1,7 @@
 export type EmploymentStatus = 'active' | 'on_leave' | 'inactive';
 export type AssignmentStatus = 'assigned' | 'in_progress' | 'completed' | 'cancelled';
 export type QuarantineStatus = 'pending_review' | 'approved' | 'rejected';
+export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
 
 export type PermissionKey =
   | 'can_view_workspace_logs'
@@ -89,15 +90,79 @@ export interface StaffProfileRow {
   id: string;
   workspace_id: string;
   profile_id: string | null;
-  department_id: string | null;
+  department_id: string;
   role_definition_id: string;
-  employee_code: string | null;
+  employee_code: string;
   display_name: string;
   employment_status: EmploymentStatus;
   version: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+}
+
+export interface StaffInvitationRow {
+  id: string;
+  workspace_id: string;
+  staff_profile_id: string;
+  invited_email: string;
+  status: InvitationStatus;
+  expires_at: string;
+  invited_by_profile_id: string;
+  accepted_by_profile_id: string | null;
+  accepted_at: string | null;
+  revoked_by_profile_id: string | null;
+  revoked_at: string | null;
+  revoke_reason: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InvitationPreview {
+  invitation_id: string;
+  workspace_id: string;
+  workspace_name: string;
+  workspace_timezone: string;
+  staff_profile_id: string;
+  staff_display_name: string;
+  employee_code: string;
+  department_name: string;
+  role_display_name: string;
+  invited_email: string;
+  expires_at: string;
+}
+
+export interface CreateInvitationResponse {
+  status: 'created';
+  invitation: {
+    id: string;
+    workspace_id: string;
+    staff_profile_id: string;
+    invited_email: string;
+    status: InvitationStatus;
+    expires_at: string;
+    invited_by_profile_id: string;
+    version: number;
+    created_at: string;
+  };
+  accept_url: string;
+  email_delivery: 'auth_invite_sent' | 'existing_account_use_link' | 'manual_link_required';
+}
+
+export interface RevokeInvitationResponse {
+  status: 'revoked';
+  invitation_id: string;
+  version: number;
+}
+
+export interface AcceptInvitationResponse {
+  status: 'accepted';
+  invitation_id: string;
+  workspace_id: string;
+  workspace_name: string;
+  staff_profile_id: string;
+  role_display_name: string;
 }
 
 export interface WorkAssignmentRow {

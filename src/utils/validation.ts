@@ -150,6 +150,11 @@ export function validateStaffProfileInput(input: StaffProfileFormInput): Validat
     errors.display_name = 'Display name must be between 2 and 120 characters.';
   }
 
+  const empCode = input.employee_code.trim();
+  if (empCode.length < 1 || empCode.length > 64) {
+    errors.employee_code = 'Employee code is required (1 to 64 characters).';
+  }
+
   if (!input.department_id) {
     errors.department_id = 'Department is required.';
   }
@@ -166,6 +171,16 @@ export function validateStaffProfileInput(input: StaffProfileFormInput): Validat
     valid: Object.keys(errors).length === 0,
     errors,
   };
+}
+
+const INVITATION_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateInvitationEmail(email: string): string | null {
+  const normalized = email.trim().toLowerCase();
+  if (normalized.length < 3 || normalized.length > 320 || !INVITATION_EMAIL_REGEX.test(normalized)) {
+    return 'Please enter a valid corporate email address.';
+  }
+  return null;
 }
 
 export function validateReason(reason: string, minLength = 3): string | null {
