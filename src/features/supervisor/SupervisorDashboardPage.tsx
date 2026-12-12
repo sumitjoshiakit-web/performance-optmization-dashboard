@@ -29,6 +29,7 @@ import {
   formatPercentage,
 } from '../../utils/dates';
 import { parseAppError } from '../../utils/errors';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 import { hasPermission } from '../../utils/permissions';
 
 export function SupervisorDashboardPage() {
@@ -138,6 +139,7 @@ export function SupervisorDashboardPage() {
               ? 'Submission approved and materialized into performance logs'
               : 'Submission rejected and retained in audit history',
         });
+        logPerformanceOptimizationInteraction();
       }
       setResolvingTarget(null);
       await loadOverview();

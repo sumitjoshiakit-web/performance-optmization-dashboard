@@ -16,6 +16,7 @@ import {
 } from '../../services/workspaceService';
 import { useAuthStore } from '../../stores/authStore';
 import { useToastStore } from '../../stores/toastStore';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 import { parseAppError } from '../../utils/errors';
 
 const PERMISSION_LABELS: { key: PermissionKey; label: string }[] = [
@@ -126,12 +127,15 @@ export function WorkspaceSettingsPage() {
 
     setSavingWs(true);
     try {
-      await updateWorkspaceSettings(workspaceId, membership.workspace.version, {
+      const res = await updateWorkspaceSettings(workspaceId, membership.workspace.version, {
         name: wsName.trim(),
         timezone: wsTimezone.trim(),
       });
       await refreshContext();
       addToast({ variant: 'success', title: 'Workspace configuration updated' });
+      if (res.status !== 'conflict') {
+        logPerformanceOptimizationInteraction();
+      }
     } catch (err) {
       addToast({
         variant: 'error',
@@ -153,10 +157,13 @@ export function WorkspaceSettingsPage() {
     }
     setSavingDept(true);
     try {
-      await createDepartment(workspaceId, { name: deptName, code: deptCode });
+      const res = await createDepartment(workspaceId, { name: deptName, code: deptCode });
       setDeptName('');
       setDeptCode('');
       addToast({ variant: 'success', title: 'Department created' });
+      if (res.status !== 'conflict') {
+        logPerformanceOptimizationInteraction();
+      }
       await loadDimensions();
     } catch (err) {
       addToast({
@@ -179,10 +186,13 @@ export function WorkspaceSettingsPage() {
     }
     setSavingCat(true);
     try {
-      await createOperationCategory(workspaceId, { name: catName, unit_label: catUnit });
+      const res = await createOperationCategory(workspaceId, { name: catName, unit_label: catUnit });
       setCatName('');
       setCatUnit('');
       addToast({ variant: 'success', title: 'Operation category created' });
+      if (res.status !== 'conflict') {
+        logPerformanceOptimizationInteraction();
+      }
       await loadDimensions();
     } catch (err) {
       addToast({
@@ -205,7 +215,7 @@ export function WorkspaceSettingsPage() {
     }
     setSavingQual(true);
     try {
-      await createQualityOption(workspaceId, {
+      const res = await createQualityOption(workspaceId, {
         code: qualCode,
         label: qualLabel,
         is_exception_flag: qualException,
@@ -215,6 +225,9 @@ export function WorkspaceSettingsPage() {
       setQualLabel('');
       setQualException(false);
       addToast({ variant: 'success', title: 'Quality option created' });
+      if (res.status !== 'conflict') {
+        logPerformanceOptimizationInteraction();
+      }
       await loadDimensions();
     } catch (err) {
       addToast({
@@ -244,7 +257,7 @@ export function WorkspaceSettingsPage() {
 
     setSavingRole(true);
     try {
-      await createCustomRole(workspaceId, {
+      const res = await createCustomRole(workspaceId, {
         role_key: normalizedKey,
         display_name: roleDisplayName.trim(),
         permissions: rolePermissions,
@@ -254,6 +267,9 @@ export function WorkspaceSettingsPage() {
       setRoleKey('');
       setRolePermissions(EMPTY_PERMISSIONS);
       addToast({ variant: 'success', title: 'Custom role definition created' });
+      if (res.status !== 'conflict') {
+        logPerformanceOptimizationInteraction();
+      }
       await loadDimensions();
     } catch (err) {
       addToast({

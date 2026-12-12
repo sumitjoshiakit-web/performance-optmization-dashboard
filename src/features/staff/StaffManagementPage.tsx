@@ -35,6 +35,7 @@ import {
 import { fetchWorkspaceDimensions } from '../../services/workspaceService';
 import { useToastStore } from '../../stores/toastStore';
 import { parseAppError } from '../../utils/errors';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 import {
   canUiAssignRole,
   canUiManageStaffMember,
@@ -236,7 +237,7 @@ export function StaffManagementPage() {
     setSaving(true);
     try {
       if (modalMode === 'create') {
-        await createUnlinkedStaffProfile(workspaceId, {
+        const res = await createUnlinkedStaffProfile(workspaceId, {
           display_name: displayName.trim(),
           employee_code: employeeCode.trim(),
           department_id: departmentId,
@@ -249,6 +250,9 @@ export function StaffManagementPage() {
           description:
             'Use the Invite action to issue a single-use, email-bound onboarding link.',
         });
+        if (res.status !== 'conflict') {
+          logPerformanceOptimizationInteraction();
+        }
       } else if (modalMode === 'edit' && editingStaff) {
         const res = await updateStaffProfile(workspaceId, editingStaff.id, editingStaff.version, {
           display_name: displayName.trim(),
@@ -265,6 +269,7 @@ export function StaffManagementPage() {
           });
         } else {
           addToast({ variant: 'success', title: 'Staff profile updated' });
+          logPerformanceOptimizationInteraction();
         }
       }
       setModalMode(null);
@@ -303,6 +308,7 @@ export function StaffManagementPage() {
         title: 'Staff invitation issued',
         description: `Single-use invitation created for ${response.invitation.invited_email}.`,
       });
+      logPerformanceOptimizationInteraction();
       await loadData();
     } catch (err) {
       addToast({
@@ -344,6 +350,7 @@ export function StaffManagementPage() {
         title: 'Invitation revoked',
         description: `Revoked pending invitation for ${revokingInvitation.invited_email}.`,
       });
+      logPerformanceOptimizationInteraction();
       setRevokingInvitation(null);
       await loadData();
     } catch (err) {
@@ -375,6 +382,7 @@ export function StaffManagementPage() {
         });
       } else {
         addToast({ variant: 'success', title: 'Staff profile archived' });
+        logPerformanceOptimizationInteraction();
       }
       setArchivingStaff(null);
       await loadData();

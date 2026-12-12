@@ -17,6 +17,7 @@ import {
 } from '../../services/invitationService';
 import { useAuthStore } from '../../stores/authStore';
 import { useToastStore } from '../../stores/toastStore';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 import { parseAppError } from '../../utils/errors';
 
 export function AcceptInvitationPage() {
@@ -103,6 +104,7 @@ export function AcceptInvitationPage() {
         title: `Joined ${res.workspace_name}`,
         description: `Your account is now permanently bound as ${res.role_display_name}.`,
       });
+      logPerformanceOptimizationInteraction();
       navigate('/dashboard', { replace: true });
     } catch (err) {
       const parsed = parseAppError(err);

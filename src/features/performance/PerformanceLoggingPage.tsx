@@ -25,6 +25,7 @@ import {
   getWorkspaceDateString,
 } from '../../utils/dates';
 import { parseAppError } from '../../utils/errors';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 import { hasPermission } from '../../utils/permissions';
 import { parseOptionalDuration, validatePerformanceLogInput } from '../../utils/validation';
 
@@ -232,6 +233,7 @@ export function PerformanceLoggingPage() {
           title: 'Performance log saved offline',
           description: 'Queued in IndexedDB and will sync automatically once online.',
         });
+        logPerformanceOptimizationInteraction();
       } else if (result.response?.status === 'quarantined') {
         addToast({
           variant: 'warning',
@@ -239,11 +241,13 @@ export function PerformanceLoggingPage() {
           description:
             'This log fell outside the 24-hour offline grace window and has been preserved safely for supervisor approval.',
         });
-      } else {
+        logPerformanceOptimizationInteraction();
+      } else if (result.response?.status !== 'conflict') {
         addToast({
           variant: 'success',
           title: 'Performance log recorded',
         });
+        logPerformanceOptimizationInteraction();
       }
 
       setCompletedQty('');
@@ -326,6 +330,7 @@ export function PerformanceLoggingPage() {
           title: 'Edit queued offline',
           description: 'Changes will sync with optimistic version validation when online.',
         });
+        logPerformanceOptimizationInteraction();
         setEditingLog(null);
       } else if (result.response?.status === 'conflict') {
         addToast({
@@ -337,6 +342,7 @@ export function PerformanceLoggingPage() {
         await loadData();
       } else {
         addToast({ variant: 'success', title: 'Performance log updated' });
+        logPerformanceOptimizationInteraction();
         setEditingLog(null);
         await loadData();
       }
@@ -369,6 +375,7 @@ export function PerformanceLoggingPage() {
         });
       } else {
         addToast({ variant: 'success', title: 'Performance log archived' });
+        logPerformanceOptimizationInteraction();
       }
       setDeletingLog(null);
       await loadData();

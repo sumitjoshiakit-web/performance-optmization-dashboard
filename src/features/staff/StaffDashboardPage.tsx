@@ -25,6 +25,7 @@ import {
   formatPercentage,
 } from '../../utils/dates';
 import { parseAppError } from '../../utils/errors';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 
 const STATUS_LABELS: Record<string, string> = {
   assigned: 'Assigned',
@@ -140,6 +141,7 @@ export function StaffDashboardPage() {
           variant: 'success',
           title: `Assignment marked ${STATUS_LABELS[nextStatus]}`,
         });
+        logPerformanceOptimizationInteraction();
       }
       await loadData();
     } catch (err) {

@@ -27,6 +27,7 @@ import {
   formatNumber,
 } from '../../utils/dates';
 import { parseAppError } from '../../utils/errors';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 import { hasPermission } from '../../utils/permissions';
 import { validateAssignmentInput } from '../../utils/validation';
 
@@ -203,7 +204,7 @@ export function AssignmentsPage() {
     setSaving(true);
     try {
       if (modalMode === 'create') {
-        await createWorkAssignment(workspaceId, {
+        const res = await createWorkAssignment(workspaceId, {
           department_id: departmentId,
           assigned_staff_id: assignedStaffId,
           category_id: categoryId,
@@ -218,6 +219,9 @@ export function AssignmentsPage() {
           title: 'Work assignment created',
           description: 'Initial target and status history revision recorded automatically.',
         });
+        if (res.status !== 'conflict') {
+          logPerformanceOptimizationInteraction();
+        }
       } else if (modalMode === 'edit' && editingAssign) {
         const res = await updateWorkAssignment(
           workspaceId,
@@ -244,6 +248,7 @@ export function AssignmentsPage() {
           });
         } else {
           addToast({ variant: 'success', title: 'Work assignment updated' });
+          logPerformanceOptimizationInteraction();
         }
       }
       setModalMode(null);
@@ -264,13 +269,16 @@ export function AssignmentsPage() {
     if (!archivingAssign || !workspaceId || !reason) return;
     setArchivingBusy(true);
     try {
-      await softDeleteWorkAssignment(
+      const res = await softDeleteWorkAssignment(
         workspaceId,
         archivingAssign.id,
         archivingAssign.version,
         reason
       );
       addToast({ variant: 'success', title: 'Work assignment archived' });
+      if (res.status !== 'conflict') {
+        logPerformanceOptimizationInteraction();
+      }
       setArchivingAssign(null);
       await loadData();
     } catch (err) {

@@ -8,6 +8,7 @@ import { useActiveMembership } from '../../hooks/useActiveMembership';
 import { useOfflineStore } from '../../stores/offlineStore';
 import { useToastStore } from '../../stores/toastStore';
 import { formatDisplayDateTime } from '../../utils/dates';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 import { parseAppError } from '../../utils/errors';
 
 const STATUS_DISPLAY: Record<string, { label: string; className: string }> = {
@@ -45,6 +46,9 @@ export function OfflineQueuePage() {
         title: `Processed ${summary.processed} item(s)`,
         description: `${summary.committed + summary.deduplicated} saved · ${summary.conflicts} conflict(s) · ${summary.quarantined} quarantined · ${summary.failed} failed`,
       });
+      if (summary.committed + summary.deduplicated + summary.quarantined > 0) {
+        logPerformanceOptimizationInteraction();
+      }
     } catch (err) {
       addToast({
         variant: 'error',
@@ -85,6 +89,7 @@ export function OfflineQueuePage() {
             ? 'Server version accepted'
             : 'Local changes re-applied over server version',
       });
+      logPerformanceOptimizationInteraction();
       setConflictItem(null);
     } catch (err) {
       addToast({

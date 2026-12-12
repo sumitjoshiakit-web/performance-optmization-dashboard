@@ -22,6 +22,7 @@ import {
   shiftDateString,
 } from '../../utils/dates';
 import { parseAppError } from '../../utils/errors';
+import { logPerformanceOptimizationInteraction } from '../../utils/analytics';
 import { hasPermission } from '../../utils/permissions';
 import {
   aggregateAssignmentsByDepartment,
@@ -159,6 +160,7 @@ export function ReportsPage() {
       title: 'CSV report exported',
       description: 'Formula-injection protection applied to all text fields.',
     });
+    logPerformanceOptimizationInteraction();
   };
 
   return (

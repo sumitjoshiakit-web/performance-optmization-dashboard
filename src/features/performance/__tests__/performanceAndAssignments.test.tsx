@@ -187,7 +187,8 @@ describe('Performance logging workflow and assignment target history', () => {
     });
   });
 
-  it('submits a performance log linked to an assignment with nullable duration preserved as null', async () => {
+  it('submits a performance log linked to an assignment with nullable duration preserved as null and logs analytics once', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     submitCreateMock.mockResolvedValue({
       mode: 'online',
       response: { status: 'committed', entity_type: 'daily_performance_logs', entity_id: 'log-1', version: 1, record: {} },
@@ -217,6 +218,39 @@ describe('Performance logging workflow and assignment target history', () => {
     expect(callArg.payload.completed_quantity).toBe(9);
     expect(callArg.payload.work_duration_minutes).toBeNull();
     expect(callArg.payload.client_observed_target_quantity).toBe(12);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(logSpy).toHaveBeenCalledWith(
+      '[Analytics] User interacted with Performance Optimization'
+    );
+    logSpy.mockRestore();
+  });
+
+  it('does not log analytics ping when performance log submission fails', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    submitCreateMock.mockRejectedValue(new Error('future_log_date_not_allowed'));
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <PerformanceLoggingPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/work assignment/i)).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText(/completed quantity/i), '4');
+    await user.click(screen.getByRole('button', { name: /save performance log/i }));
+
+    await waitFor(() => {
+      expect(submitCreateMock).toHaveBeenCalledTimes(1);
+    });
+
+    expect(logSpy).not.toHaveBeenCalledWith(
+      '[Analytics] User interacted with Performance Optimization'
+    );
+    logSpy.mockRestore();
   });
 
   it('displays immutable target and status revision history in AssignmentsPage', async () => {
